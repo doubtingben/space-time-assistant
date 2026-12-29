@@ -1,0 +1,38 @@
+# Environment & secrets
+.env
+.env.local
+*.p8
+*.p12
+*.mobileprovision
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Nix
+result
+result-*
+.direnv/
+
+# macOS & Xcode
+.DS_Store
+*.xcworkspace/
+ios/build/
+ios/DerivedData/
+xcuserdata/
+
+# Android (future)
+android/.gradle/
+android/local.properties
+android/build/
+
+# Docker local volumes
+.data/

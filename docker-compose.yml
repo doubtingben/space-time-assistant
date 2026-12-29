@@ -1,0 +1,95 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sta}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sta_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-sta}
+    volumes:
+      - sta_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-sta} -d ${POSTGRES_DB:-sta}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      STA_DATABASE_URL: ${STA_DATABASE_URL:-postgresql+asyncpg://sta:sta_dev_password@db:5432/sta}
+      STA_HOST: 0.0.0.0
+      STA_PORT: 8000
+      STA_ENV: ${STA_ENV:-development}
+      STA_API_TOKEN: ${STA_API_TOKEN:-dev-local-token}
+      STA_PUBLIC_BASE_URL: ${STA_PUBLIC_BASE_URL:-http://localhost:8000}
+      STA_LLM_PROVIDER: ${STA_LLM_PROVIDER:-mock}
+      STA_LLM_MODEL: ${STA_LLM_MODEL:-gpt-4o-mini}
+      STA_LLM_API_KEY: ${STA_LLM_API_KEY:-}
+      STA_LLM_BASE_URL: ${STA_LLM_BASE_URL:-}
+      STA_ROUTING_PROVIDER: ${STA_ROUTING_PROVIDER:-heuristic}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      TICKTICK_CLIENT_ID: ${TICKTICK_CLIENT_ID:-}
+      TICKTICK_CLIENT_SECRET: ${TICKTICK_CLIENT_SECRET:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-com.spacetimeassistant.app}
+      APNS_AUTH_KEY_PATH: ${APNS_AUTH_KEY_PATH:-}
+      APNS_USE_SANDBOX: ${APNS_USE_SANDBOX:-true}
+    ports:
+      - "127.0.0.1:${STA_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Production / Named Cloudflare Tunnel (set CLOUDFLARED_TOKEN in .env)
+  cloudflared:
+    build:
+      context: ./infra/cloudflared
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    depends_on:
+      api:
+        condition: service_healthy
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:20241 run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARED_TOKEN}
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Zero-config ephemeral HTTPS tunnel for local mobile testing (no Cloudflare account required)
+  # Run with: docker compose --profile quick-tunnel up -d --build
+  cloudflared-quick:
+    build:
+      context: ./infra/cloudflared
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    profiles: ["quick-tunnel"]
+    depends_on:
+      api:
+        condition: service_healthy
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:20241 --url http://api:8000
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  sta_pgdata:
